@@ -14,7 +14,17 @@ from suwappu import SuwappuError
 from src.agents.analyst import create_analyst_agent
 from src.agents.risk import create_risk_agent
 from src.agents.trader import create_trader_agent
-from src.tools.suwappu_tools import execute_approved_managed_swap
+from src.tools.suwappu_tools import (
+    ManagedExecutionAwaitingApproval,
+    ManagedExecutionOutcomeUnknown,
+    execute_approved_managed_swap,
+    get_approval_status,
+)
+
+# Process exit codes for the host commands. 2 means this call moved nothing.
+EXIT_STOPPED = 2
+EXIT_AWAITING_APPROVAL = 3
+EXIT_OUTCOME_UNKNOWN = 4
 
 
 class TradeCandidate(BaseModel):
@@ -88,7 +98,9 @@ class TradingCrew:
             description=(
                 "Build a non-broadcasting plan from fresh quotes. For a managed-wallet "
                 "candidate, discover the managed wallet and bind the quote to it; "
-                "simulate before recommending execution. For self-custody, you may "
+                "simulate before recommending execution. A quote with price_only=true "
+                "is price information, never an execution candidate. For self-custody, "
+                "pass that wallet's address to the quote; you may then "
                 "prepare an unsigned transaction. Never claim funds moved. Return exact "
                 "quote ids and expiry when available. Set approval_required=true and "
                 "executed=false. Managed submission happens only in separate host code."
@@ -134,6 +146,19 @@ def build_parser() -> argparse.ArgumentParser:
         metavar="ID",
         help="Durable host-generated intent id forwarded as Suwappu's Idempotency-Key",
     )
+    parser.add_argument(
+        "--approval-id",
+        metavar="ID",
+        help=(
+            "Submit a trade the organization policy deferred, once approved; "
+            "--execute-quote is then a fresh quote for the same terms, used to simulate"
+        ),
+    )
+    parser.add_argument(
+        "--approval-status",
+        metavar="ID",
+        help="Read the status of a deferred trade's approval; never submits",
+    )
     parser.add_argument("--execute", action="store_true", help=argparse.SUPPRESS)
     return parser
 
@@ -148,6 +173,16 @@ def main() -> None:
             "--execute-quote QUOTE_ID --approved-intent-id ID for the exact approved quote"
         )
 
+    if args.approval_status:
+        if args.query or args.execute_quote or args.approved_intent_id:
+            parser.error("--approval-status must be used on its own")
+        try:
+            approval = asyncio.run(get_approval_status(args.approval_status))
+        except (SuwappuError, RuntimeError, ValueError) as exc:
+            parser.exit(EXIT_STOPPED, f"Approval lookup stopped: {exc}\n")
+        print(json.dumps(approval, indent=2, sort_keys=True))
+        return
+
     if args.execute_quote:
         if args.query:
             parser.error("do not send a model query when --execute-quote is used")
@@ -158,15 +193,24 @@ def main() -> None:
                 execute_approved_managed_swap(
                     quote_id=args.execute_quote,
                     approved_intent_id=args.approved_intent_id,
+                    approval_id=args.approval_id,
                 )
             )
+        except ManagedExecutionAwaitingApproval as exc:
+            print(json.dumps(exc.as_dict(), indent=2, sort_keys=True))
+            parser.exit(EXIT_AWAITING_APPROVAL, f"{exc}\n")
+        except ManagedExecutionOutcomeUnknown as exc:
+            print(json.dumps(exc.as_dict(), indent=2, sort_keys=True))
+            parser.exit(EXIT_OUTCOME_UNKNOWN, f"{exc}\n")
         except (SuwappuError, RuntimeError, ValueError) as exc:
-            parser.exit(2, f"Managed execution stopped: {exc}\n")
+            parser.exit(EXIT_STOPPED, f"Managed execution stopped: {exc}\n")
         print(json.dumps(receipt, indent=2, sort_keys=True, default=str))
         return
 
-    if args.approved_intent_id:
-        parser.error("--approved-intent-id is only valid with --execute-quote")
+    if args.approved_intent_id or args.approval_id:
+        parser.error(
+            "--approved-intent-id and --approval-id are only valid with --execute-quote"
+        )
     if not args.query:
         parser.error("a planning query is required")
 

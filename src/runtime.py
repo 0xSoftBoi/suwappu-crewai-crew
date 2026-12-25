@@ -17,7 +17,6 @@ from collections.abc import Awaitable, Callable
 from typing import Any, TypeVar
 
 import httpx
-from pydantic import ValidationError
 from suwappu import SuwappuError
 
 _T = TypeVar("_T")
@@ -94,15 +93,13 @@ async def call_suwappu(
 ) -> _T:
     """Run one SDK operation behind the adapter's observable deadline."""
 
+    timeout = operation_timeout_seconds()
     started_at = time.monotonic()
     try:
-        result = await asyncio.wait_for(
-            awaitable,
-            timeout=operation_timeout_seconds(),
-        )
+        result = await asyncio.wait_for(awaitable, timeout=timeout)
         if validator is not None:
             validator(result)
-    except asyncio.TimeoutError as exc:
+    except TimeoutError as exc:
         _emit_event(operation=operation, outcome="timeout", started_at=started_at)
         raise SuwappuTransportError(operation, "timeout") from exc
     except SuwappuProtocolError:
@@ -123,12 +120,14 @@ async def call_suwappu(
             status=exc.status,
         )
         raise
-    except ValidationError as exc:
+    except ValueError as exc:
+        # A schema mismatch, or a 2xx whose body is not JSON. For an execute call
+        # that must stay "unknown", never look like a local validation failure.
         _emit_event(
             operation=operation, outcome="protocol_error", started_at=started_at
         )
         raise SuwappuProtocolError(operation) from exc
-    except (httpx.TransportError, OSError) as exc:
+    except (httpx.RequestError, OSError) as exc:
         _emit_event(operation=operation, outcome="network_error", started_at=started_at)
         raise SuwappuTransportError(operation, "network_error") from exc
     else:

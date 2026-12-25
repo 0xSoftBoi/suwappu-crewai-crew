@@ -38,7 +38,10 @@ class FakeClient:
         return None
 
     async def list_wallets(self):
-        return [FakeModel(address=f"0xmanaged{i}") for i in range(self.wallet_count)]
+        return [FakeModel(address="So1ana", chain_type="solana")] + [
+            FakeModel(address=f"0xmanaged{i}", chain_type="evm")
+            for i in range(self.wallet_count)
+        ]
 
     async def simulate_swap(self, *, quote_id, wallet_address):
         self.simulations.append((quote_id, wallet_address))
@@ -48,13 +51,19 @@ class FakeClient:
             quote_id=quote_id,
         )
 
-    async def execute_managed_swap(self, quote_id, *, idempotency_key=None):
-        self.executions.append((quote_id, idempotency_key))
+    async def _request(self, method, path, *, json, headers):
+        assert (method, path) == ("POST", "/v1/agent/swap/execute")
+        self.executions.append((json["quote_id"], headers["Idempotency-Key"]))
         if self.execute_error:
             raise self.execute_error
         if self.execute_result is not None:
             return self.execute_result
-        return FakeModel(swap_id=4812, status="pending", tx_hash=None)
+        return {
+            "success": True,
+            "swap_id": 4812,
+            "status": "pending",
+            "tx_hash": None,
+        }
 
 
 @pytest.mark.parametrize(
@@ -161,7 +170,9 @@ def test_http_408_is_reported_as_unknown_outcome(monkeypatch):
 
 
 def test_malformed_success_is_reported_as_unknown_outcome(monkeypatch):
-    fake = FakeClient(execute_result=FakeModel(swap_id=0, status="pending"))
+    fake = FakeClient(
+        execute_result={"success": True, "swap_id": 0, "status": "pending"}
+    )
     monkeypatch.setenv("SUWAPPU_ALLOW_MANAGED_EXECUTION", "1")
     monkeypatch.setattr(suwappu_tools, "_get_client", lambda: fake)
 
@@ -195,7 +206,7 @@ def test_managed_execution_requires_exactly_one_wallet(monkeypatch, wallet_count
     monkeypatch.setenv("SUWAPPU_ALLOW_MANAGED_EXECUTION", "1")
     monkeypatch.setattr(suwappu_tools, "_get_client", lambda: fake)
 
-    with pytest.raises(RuntimeError, match="exactly one managed wallet"):
+    with pytest.raises(RuntimeError, match="exactly one managed EVM wallet"):
         asyncio.run(
             suwappu_tools.execute_approved_managed_swap(
                 quote_id="q_123", approved_intent_id="intent-123"
