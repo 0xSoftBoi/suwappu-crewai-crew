@@ -19,6 +19,12 @@ from src.runtime import (
 
 _IDEMPOTENCY_KEY = re.compile(r"^[A-Za-z0-9_.:-]{1,64}$")
 
+# Quotes report token amounts; these results do not, and a model reads them.
+_BASE_UNITS = (
+    "are in each token's smallest unit, not token amounts: divide by 10^decimals "
+    "(see List tokens) before reporting them"
+)
+
 
 class ManagedExecutionOutcomeUnknown(RuntimeError):
     """The trade may have executed and no response proves otherwise."""
@@ -318,7 +324,13 @@ async def simulate_swap(quote_id: str, wallet_address: str) -> str:
                 wallet_address=wallet_address.strip(),
             ),
         )
-        return _as_tool_output(value)
+        output = _jsonable(value)
+        # Solana simulations already report token amounts.
+        if output.get("chain_type") != "solana":
+            output["amounts_note"] = (
+                f"expected_output.amount and min_output_after_slippage {_BASE_UNITS}"
+            )
+        return _as_tool_output(output)
 
 
 @tool("Prepare unsigned swap")
@@ -334,7 +346,15 @@ async def prepare_swap(quote_id: str, wallet_address: str) -> str:
                 wallet_address=wallet_address.strip(),
             ),
         )
-        return _as_tool_output(value)
+        return _as_tool_output(
+            {
+                **value,
+                "amounts_note": (
+                    "amount_in, expected_amount_out and minimum_amount_out "
+                    f"{_BASE_UNITS}"
+                ),
+            }
+        )
 
 
 @tool("Get portfolio")
@@ -413,7 +433,14 @@ async def get_swap_history(status: str = "", limit: int = 20, offset: int = 0) -
             validator=_validate_history_response,
         )
         return _as_tool_output(
-            {"swaps": value["swaps"], "pagination": value.get("pagination")}
+            {
+                "swaps": value["swaps"],
+                "pagination": value.get("pagination"),
+                "amounts_note": (
+                    f"from_amount and to_amount {_BASE_UNITS}. to_amount is what was "
+                    "quoted, not what was received"
+                ),
+            }
         )
 
 

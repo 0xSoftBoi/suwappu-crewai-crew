@@ -19,6 +19,7 @@ All notable changes to the standalone CrewAI integration are recorded here.
 - Report a policy or signing outage as `ManagedExecutionUnavailable` instead of an unknown outcome.
 - **Changed:** `--execute-quote` exits with 3 when an approval is needed and 4 when the outcome is unknown; both were 2. Submitted receipts gain `state` and `approval_id`.
 - **Changed:** the portfolio tool returns `balances` and `coverage`, because the API lists native coins only.
+- Label amounts in the simulation, prepare and history tools as smallest-unit integers, so a model does not report them as token amounts, and say that a recorded `to_amount` is the quoted output.
 - Name failed and unverified checks when a simulation blocks execution.
 - **Changed:** require Python 3.11 and CrewAI 1.15.54. CrewAI no longer installs ChromaDB, so the audit exception is gone.
 - Add CodeQL analysis for the Python adapter.

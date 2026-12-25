@@ -107,6 +107,8 @@ The exit code tells your automation what happened:
 | 3 | `awaiting_approval` | An organization policy deferred the trade; nothing was sent | Persist `approval_id`, see below |
 | 4 | `outcome_unknown` | Funds may have moved | Do not start a new trade; check swap history |
 
+Any other exit, such as an interrupted or crashed process, proves nothing: treat it as 4.
+
 Exit 2 settles only that call. An intent that was already unknown stays unknown until you reconcile it.
 
 **Unknown outcomes.** Timeouts, network failures, HTTP 408, most 5xx, unreadable responses, and an HTTP 400 whose body has no `success` field are all unknown: the API uses that 400 for a broadcast it could not confirm. A plain refusal such as an insufficient balance can arrive in the same shape. Check swap history first. If the trade is not there, quote the identical terms again and submit with the **same intent ID**; Suwappu matches the ID and the terms, so it does not execute twice. A swap whose status is `unknown`, or `failed` with a `tx_hash`, needs a human to check it on-chain.
@@ -131,7 +133,7 @@ curl https://api.suwappu.bot/v1/agent/swap/status/4812 \
   -H "Authorization: Bearer $SUWAPPU_API_KEY"
 ```
 
-The crew also has a read-only managed-swap-history tool for follow-up analysis.
+The crew also has a read-only managed-swap-history tool for follow-up analysis. Recorded `from_amount` and `to_amount` are integers in each token's smallest unit, and `to_amount` is the quoted output, not what was received.
 
 ## Enterprise runtime boundary
 
