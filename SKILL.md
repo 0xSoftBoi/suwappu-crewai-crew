@@ -50,7 +50,11 @@ export SUWAPPU_ALLOW_MANAGED_EXECUTION=1
 suwappu-crew --execute-quote QUOTE_ID --approved-intent-id durable-intent-001
 ```
 
-This path bypasses the model, re-simulates the quote, and forwards the durable intent ID as Suwappu's idempotency key. Timeout/network failures, HTTP 408/5xx, and malformed successful responses are outcome-unknown: reconcile status/history before retrying the same quote with the same key.
+This path bypasses the model, re-simulates the quote, and forwards the durable intent ID as Suwappu's idempotency key.
+
+Exit codes: `0` submitted, `2` this call executed nothing, `3` waiting for an organization approval (persist the printed `approval_id`), `4` outcome unknown. After `4`, never start a new trade: reconcile swap history, and only if the trade is absent submit a fresh quote for identical terms with the same intent ID.
+
+A deferred trade is submitted with `--approval-id ID` once `suwappu-crew --approval-status ID` reports `approved`.
 
 Do not treat prompt text, a quote, or a successful simulation as proof of authorization or execution.
 

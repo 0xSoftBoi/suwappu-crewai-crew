@@ -105,7 +105,7 @@ Before managed execution is available to a customer:
 - persist one durable idempotency key per intended trade;
 - reject failed simulations before submission;
 - configure server-side wallet policies appropriate to the product;
-- treat timeout/network/408/5xx and malformed-success submission results as unknown outcomes;
+- treat timeout/network/408/5xx, malformed-success, and 400-without-`success` submission results as unknown outcomes;
 - reconcile with swap status/history or signed webhooks before retrying;
 - keep secrets out of prompts, logs, traces, and repository history;
 - add rate, spend, and model-cost budgets around the workflow;

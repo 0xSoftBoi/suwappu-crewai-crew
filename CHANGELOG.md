@@ -10,8 +10,19 @@ All notable changes to the standalone CrewAI integration are recorded here.
 - Validate quote and managed-execution identifiers before presenting them as usable results.
 - Explicitly disable CrewAI cache, memory, and crew sharing in the financial planning path.
 - Add an operations/runbook guide, dependency auditing, Ruff gates, Dependabot, and a clean wheel-install contract.
+- **Fixed (money safety):** treat an HTTP 400 without a `success` field as outcome-unknown. The API returns it for a broadcast it could not confirm; it was reported as a rejection, which invited a second trade.
+- **Fixed (money safety):** treat a non-JSON success response, and a returned swap with status `unknown` or `failed`, as outcome-unknown.
+- Fix swap history, which failed as soon as the agent had one swap.
+- Fix managed execution for agents that have both an EVM and a Solana wallet.
+- Bind quotes to the managed wallet by default and mark unbound ones `price_only`. Suwappu refuses to execute unbound quotes.
+- Support trades deferred by an organization policy: `ManagedExecutionAwaitingApproval`, `--approval-status`, and `--approval-id`.
+- Report a policy or signing outage as `ManagedExecutionUnavailable` instead of an unknown outcome.
+- **Changed:** `--execute-quote` exits with 3 when an approval is needed and 4 when the outcome is unknown; both were 2. Submitted receipts gain `state` and `approval_id`.
+- **Changed:** the portfolio tool returns `balances` and `coverage`, because the API lists native coins only.
+- Name failed and unverified checks when a simulation blocks execution.
+- **Changed:** require Python 3.11 and CrewAI 1.15.54. CrewAI no longer installs ChromaDB, so the audit exception is gone.
 - Add CodeQL analysis for the Python adapter.
-- Document contributor release gates, the scoped audit waiver, and non-negotiable execution/idempotency invariants.
+- Document contributor release gates and non-negotiable execution/idempotency invariants.
 
 ## 2.0.0 - 2026-08-07
 

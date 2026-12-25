@@ -19,7 +19,9 @@ CrewAI agents in this repo do not receive a live managed-wallet execution tool. 
 
 Do not weaken this boundary by exposing `execute_approved_managed_swap()` as a general-purpose model tool.
 
-A timeout/network failure, HTTP 408/5xx, or malformed successful response during submission can leave the result unknown. The host converts those cases to `ManagedExecutionOutcomeUnknown`. Reconcile managed swap status/history before retrying, and reuse the same intent ID for the same intended economic action.
+A timeout/network failure, HTTP 408, most 5xx, a malformed successful response, or an HTTP 400 without a `success` field during submission leaves the result unknown. The host converts those cases to `ManagedExecutionOutcomeUnknown`. Reconcile managed swap status/history before retrying, and reuse the same intent ID for the same intended economic action.
+
+A trade deferred by an organization policy raises `ManagedExecutionAwaitingApproval`. Resubmitting it needs an `approved` status from the API and passes the same gates again.
 
 ## Operational guidance
 
@@ -31,14 +33,6 @@ A timeout/network failure, HTTP 408/5xx, or malformed successful response during
 - Never describe a quote, simulation, or unsigned transaction as an executed trade.
 
 The `suwappu_crewai.api` logger is intentionally metadata-only. Do not add tool arguments, response bodies, wallets, quote/swap IDs, credentials, or exception messages to that event stream.
-
-## Known transitive advisory
-
-CrewAI 1.15.12 installs ChromaDB 1.1.x. GitHub's reviewed [CVE-2026-45829 advisory](https://github.com/advisories/GHSA-f4j7-r4q5-qw2c) reports a critical pre-authentication code-injection issue in the ChromaDB HTTP server and currently lists no patched version.
-
-This product does **not** start or expose a Chroma HTTP server and explicitly creates the financial Crew with `memory=False`, `cache=False`, and `share_crew=False`. CI therefore carries one narrow `pip-audit` exception for `PYSEC-2026-311`; every other auditable dependency advisory remains blocking.
-
-The exception is invalid if a deployment enables Crew memory, launches or exposes Chroma's server/API, or otherwise makes the affected server path reachable. In that case, do not ship with this waiver. Re-evaluate the exception on each CrewAI/Chroma update and remove it as soon as a supported fixed dependency is available.
 
 See [docs/OPERATIONS.md](docs/OPERATIONS.md) for the retry matrix, multi-tenant boundary, deployment gates, and live-money incident runbook.
 

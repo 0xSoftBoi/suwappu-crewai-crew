@@ -41,16 +41,23 @@ HTTP errors add only the status. Events never include prompts, tool arguments, A
 | Operation/result | Retry rule |
 |---|---|
 | Discovery, portfolio, prices, history read | A bounded retry is reasonable for transient transport/5xx errors if the calling product can tolerate staleness |
-| Quote | Get a fresh quote; do not retry an expired quote indefinitely |
+| Quote | Get a fresh quote; do not retry an expired quote indefinitely (quotes live 60 seconds) |
 | Simulation | Retry only as a fresh preflight; a simulation never proves execution |
 | Unsigned preparation | Re-prepare from a still-valid/fresh quote as product policy allows |
-| Managed execution, known 4xx other than 408 | Treat as a rejected request; fix the cause before another submission |
-| Managed execution, timeout/network/408/5xx | **Outcome unknown**; reconcile before any retry |
+| Managed execution, 4xx other than 408, including a 400 with `success: false` | This call was rejected; fix the cause before another submission |
+| Managed execution, **400 without a `success` field** | **Outcome unknown**; the API uses this shape for a broadcast it could not confirm |
+| Managed execution, 503 with `success: false` and `POLICY_CHECK_UNAVAILABLE` or `UPSTREAM_ERROR` | No swap was executed; retry after a minute with the same intent ID (`ManagedExecutionUnavailable`) |
+| Managed execution, timeout/network/408/other 5xx | **Outcome unknown**; reconcile before any retry |
+| Managed execution, 200 with status `unknown` or `failed` | **Outcome unknown**; a human checks it on-chain |
+| Managed execution, 202 | Nothing was sent; persist `approval_id` and wait (`ManagedExecutionAwaitingApproval`) |
+| Resubmission of an approval that is already `consumed` | **Outcome unknown**; the earlier submission may have executed |
 | Managed execution, malformed successful response | **Outcome unknown**; reconcile before any retry |
 
 Do not add a generic retry decorator around the tool module.
 
-The host raises `ManagedExecutionOutcomeUnknown` with the original approved intent ID available as structured exception state. Store the intent before submission. Reuse the same idempotency key only when reconciliation shows the same intended action still needs submission.
+The host raises `ManagedExecutionOutcomeUnknown` with the original approved intent ID available as structured exception state. Store the intent before submission. Reuse the same idempotency key only when reconciliation shows the same intended action still needs submission. Suwappu binds the key to the route, tokens, and input amount, so a retry with a fresh quote for identical terms returns the earlier swap instead of executing again. Changed terms count as a new trade.
+
+A later refusal settles only that call. It never turns an earlier unknown outcome into a failure.
 
 ## Durable intent state machine
 
@@ -58,6 +65,8 @@ A useful minimum state model is:
 
 ~~~text
 proposed -> approved -> submitting -> submitted -> terminal
+                              |
+                              +-> awaiting_approval -> submitting (or denied/expired)
                               |
                               +-> outcome_unknown -> reconciling -> submitted/terminal
 ~~~
@@ -71,6 +80,7 @@ Persist:
 - simulation result/reference used at approval;
 - submission attempt timestamps;
 - returned swap ID when known;
+- `approval_id` and its expiry when the trade was deferred;
 - last reconciliation source/time;
 - terminal status and transaction reference when available.
 
@@ -105,14 +115,6 @@ Before enabling CrewAI AMP or another tracing backend:
 
 The adapter's own API event logger is deliberately narrower and body-free.
 
-## Dependency security exception
-
-CrewAI 1.15.12 currently depends on ChromaDB 1.1.x. GitHub's reviewed [CVE-2026-45829 advisory](https://github.com/advisories/GHSA-f4j7-r4q5-qw2c) reports a critical pre-authentication code-injection issue in the ChromaDB HTTP server with no patched version listed.
-
-This product does not start or expose a Chroma server and explicitly disables Crew memory. CI therefore ignores only `PYSEC-2026-311` while continuing to fail on every other auditable dependency advisory.
-
-That exception becomes invalid if you enable Crew memory, start Chroma's server/API, expose a Chroma port, or otherwise make the affected server code reachable. Re-evaluate the exception whenever CrewAI/Chroma changes, and remove it as soon as a fixed supported dependency path exists.
-
 ## SLOs and alerts
 
 Choose SLOs from your customer promise; do not copy illustrative thresholds as guarantees. At minimum measure:
@@ -134,7 +136,7 @@ Alert on sustained transport/protocol errors, a growing reconciliation backlog, 
 Before promotion:
 
 1. run Ruff, compilation, all behavior tests, and `pip check`;
-2. run the dependency audit with the single documented Chroma exception;
+2. run the dependency audit;
 3. build the wheel/sdist and clean-install the wheel;
 4. run model/tool regression scenarios in a no-funds environment;
 5. verify the live tool allowlist still has no managed-execution tool;
